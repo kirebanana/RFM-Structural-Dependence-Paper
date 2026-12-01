@@ -133,11 +133,19 @@ def test_unscoped_fully_encoded_artifacts_do_not_require_scope_provenance(tmp_pa
     validate_embedding_scope(tmp_path, "example", None)
 
 
-def test_frozen_runner_validation_rejects_nonfinite_embeddings_and_keeps_pairing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("comparison", ["relation-controls", "all-relations"])
+def test_frozen_runner_validation_rejects_nonfinite_embeddings_and_keeps_pairing(tmp_path, monkeypatch, comparison):
     from experiment_fixtures import make_evaluator
 
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "experiments"))
     functions = runpy.run_path(str(Path(__file__).parents[1] / "experiments/run_database_replications.py"))
+    planned_arms = functions["comparison_arms"](comparison, {"task_entity": [7], "database": [8]})
+    if comparison == "all-relations":
+        assert planned_arms == [
+            ("base", 0.0, 101, None),
+            *((f"partial_s{seed}", 0.5, seed, None) for seed in (101, 202, 303)),
+            *((f"full_s{seed}", 1.0, seed, None) for seed in (101, 202, 303)),
+        ]
     raw = make_batch([2, 0, 1])
     raw["number_values"][:, 0, 0] = [0, 1, 0]
     raw["text_values"] = np.zeros((3, 48, 384), dtype=np.float32)
@@ -147,13 +155,13 @@ def test_frozen_runner_validation_rejects_nonfinite_embeddings_and_keeps_pairing
                           "time_col": "date", "label_column": None, "horizon_seconds": 0}]}
     valid = tmp_path / "valid"
     valid.mkdir()
-    report = functions["validate_panel"](ev, np.array([2, 0, 1]), {"task_entity": [7], "database": [8]}, policy, valid, None)
+    report = functions["validate_panel"](ev, np.array([2, 0, 1]), planned_arms, policy, valid, None)
     assert report["status"] == "passed"
     assert report["target_node_idxs"] == [2, 0, 1]
-    assert len(report["per_arm"]) == 7
+    assert set(report["per_arm"]) == {arm[0] for arm in planned_arms}
     raw["text_values"][0, 0, 0] = np.nan
     invalid = tmp_path / "invalid"
     invalid.mkdir()
     with pytest.raises(ValueError, match="unencoded/nonfinite"):
-        functions["validate_panel"](ev, np.array([2, 0, 1]), {"task_entity": [7], "database": [8]}, policy, invalid, None)
+        functions["validate_panel"](ev, np.array([2, 0, 1]), planned_arms, policy, invalid, None)
     assert json.loads((invalid / "validation.json").read_text())["status"] == "failed"

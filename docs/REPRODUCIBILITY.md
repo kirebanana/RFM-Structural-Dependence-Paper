@@ -208,11 +208,15 @@ replication.
 ## Frozen cross-database panels
 
 `experiments/run_database_replications.py` supports `rel-arxiv/paper-citation`
-and `rel-trial/study-outcome`. It selects 512 official test rows uniformly with
-seed 20261007, then uses contexts 48/24 and 128/64 and clean/task-entity/database
-conditions with matching seeds 101/202/303. It does not fit additional models or
-search corruption strengths. Database tables are intact; preprocessing may omit
-unrelated task-label tables.
+and `rel-trial/study-outcome`. Both protocols select the same 512 official test
+rows uniformly with seed 20261007 and use contexts 48/24 and 128/64 and matching
+seeds 101/202/303. Database tables are intact; preprocessing may omit unrelated
+task-label tables.
+
+- Default `--comparison relation-controls`: clean vs full-strength changes to
+  task/example links or ordinary database links, separately (October release).
+- `--comparison all-relations`: clean, partial (0.5), and full (1.0) over all
+  eligible relation types, matching the F1 protocol (November follow-up).
 
 ```bash
 uv run python experiments/run_database_replications.py --database rel-arxiv \
@@ -221,6 +225,7 @@ uv run python experiments/run_database_replications.py --database rel-arxiv \
 ```
 
 Use `--dry-run` to validate only; use `--database rel-trial` for the second panel.
+Add `--comparison all-relations` to run the November protocol.
 Source manifests and compatible patched native data are required as above.
 After changing Rust preprocessing code, rebuild the editable extension with
 `uv sync --extra dev --extra rt --reinstall-package relational-transformer`.
@@ -310,7 +315,10 @@ uv run python experiments/analyze_database_replications.py \
 ```
 
 This checks saved pairing/hashes and reports paired score/AUROC contrasts. These
-official test panels have one date: date-resampling uncertainty is not estimable,
+commands also analyze the all-relations runs; pass directories from one protocol
+at a time and choose a fresh output path. See the
+[November results](../results/followup/2026-11-24/SUMMARY.md).
+Each official test panel has one date: date-resampling uncertainty is not estimable,
 and entity-resampling intervals are conditional on that snapshot and chosen seeds.
 
 ## Final evidence reanalysis

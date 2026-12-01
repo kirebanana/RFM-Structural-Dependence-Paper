@@ -15,7 +15,8 @@ having those values in the input:
 - **RQ2:** How does sensitivity vary with context size and exposed relational
   structure, and how well do those characteristics predict the model's response?
 
-**[Final results](results/final/2026-10-19/SUMMARY.md)** ·
+**[October results](results/final/2026-10-19/SUMMARY.md)** ·
+**[November follow-up](results/followup/2026-11-24/SUMMARY.md)** ·
 **[Methodology](docs/METHODOLOGY.md)** ·
 **[Reproduction](docs/REPRODUCIBILITY.md)**
 
@@ -129,10 +130,10 @@ loading RT or model weights. They answer different parts of the research questio
 |---|---|
 | `run_clean_rewire.py` | Runs the main clean, partial and full rewiring comparisons on **either F1 task**, driver-DNF or driver-top3. It validates the complete requested comparison before loading weights and saves paired predictions and exposure for each context and seed. |
 | `run_relation_controls.py` | Runs the detailed controls on **F1 driver-DNF**: selected relationship types, complete matching cycles that touch or exclude the query, and corruption restricted to rows with visible support labels. These distinguish intervention regimes that the all-relations experiment combines. |
-| `run_database_replications.py` | Tests whether the findings extend beyond F1, on **ArXiv paper-citation and Trial study-outcome**. For each task it fixes a uniform sample of 512 official test queries before inference, then compares clean inputs, task-row/entity-link corruption and ordinary database-link corruption. |
+| `run_database_replications.py` | Runs paired experiments on 512 fixed test queries each for **ArXiv** and **Trial**. Supports relation-specific controls or the clean/partial/full all-relations comparison. |
 | `analyze_preliminary.py` | Recalculates AUROC and paired score changes for the complete clean/partial/full matrices on either F1 task. It checks saved predictions against their manifests and produces per-condition and seed-summary tables. |
 | `analyze_relation_controls.py` | Compares the detailed F1 relation and query-cycle controls. It calculates paired uncertainty checks and fits the exploratory RQ2 models, holding out dates or drivers to assess prediction of score sensitivity. |
-| `analyze_database_replications.py` | Compares task-link and database-link effects on ArXiv and Trial, including score changes, AUROC and entity-resampling intervals. Their single query dates do not support estimation of temporal uncertainty. |
+| `analyze_database_replications.py` | Summarizes either ArXiv/Trial protocol, including score changes, AUROC and entity-resampling intervals. Their single query dates do not support estimation of temporal uncertainty. |
 | `analyze_final_results.py` | Checks the complete curated release: expected conditions, checksums, query/label alignment, relation-group meaning and exposure/temporal accounting. It independently recalculates all 110 saved prediction conditions and the visible-support-only contrasts. |
 
 Additional scripts prepare the ArXiv/Trial text embeddings, replay the F1
@@ -152,8 +153,8 @@ not database rows; the local-context setting controls the sampler's local budget
 |---|---:|---|
 | F1 / driver-DNF | 702, complete test panel | Clean; partial/full all-relations; six relation groups; query-touching/excluding cycles; visible labeled-support only. |
 | F1 / driver-top3 | 726, complete test panel | Clean and partial/full all-relations; same-database task replication. |
-| ArXiv / paper-citation | 512, uniform test subset | Clean, task-entity links and ordinary database links. |
-| Trial / study-outcome | 512, uniform test subset | Clean, task-entity links and ordinary database links. |
+| ArXiv / paper-citation | 512, uniform test subset | October relation controls; November clean/partial/full all-relations. |
+| Trial / study-outcome | 512, uniform test subset | October relation controls; November clean/partial/full all-relations. |
 
 For each task, we compare predictions using the original relationships with
 predictions after changing selected relationships. The model, sampled

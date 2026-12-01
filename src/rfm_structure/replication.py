@@ -9,6 +9,10 @@ from .validation import numpy_batch
 
 MINILM_REVISION = "a50ef00143b4d5391434df20ae11632588ac25be"
 MINILM_WEIGHTS_SHA256 = "d2d541e5f101695ae495eacd867a8d025ecfe8f9674fb23aa6cf93cdb60a5542"
+RELATION_CONTROLS_PROTOCOL = "frozen_task_entity_vs_database_v1"
+ALL_RELATIONS_PROTOCOL = "frozen_all_relations_clean_partial_full_v1"
+MATCHING_SEEDS = (101, 202, 303)
+REWIRING_STRENGTHS = {"partial": 0.5, "full": 1.0}
 
 
 def validate_embedding_scope(pre_dir, database, scope):

@@ -1,4 +1,4 @@
-"""Analyze frozen cross-database controls; no exploratory predictor fitting."""
+"""Analyze saved paired cross-database comparisons."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,18 @@ from rfm_structure.analysis import assert_prediction_alignment, paired_statistic
 from rfm_structure.exploratory import clustered_auc_delta
 from rfm_structure.metrics import binary_auroc
 from rfm_structure.provenance import file_identity
+from rfm_structure.replication import (
+    ALL_RELATIONS_PROTOCOL,
+    MATCHING_SEEDS,
+    RELATION_CONTROLS_PROTOCOL,
+    REWIRING_STRENGTHS,
+)
 from rfm_structure.validation import reconcile_exposure
+
+PROTOCOL_GROUPS = {
+    RELATION_CONTROLS_PROTOCOL: ("task_entity", "database"),
+    ALL_RELATIONS_PROTOCOL: tuple(REWIRING_STRENGTHS),
+}
 
 
 def read_npz(path):
@@ -38,6 +49,13 @@ def analyze_run(root):
     state = json.loads((root / "replication.json").read_text())
     if not state["complete"] or state["status"] != "complete":
         raise ValueError("replication did not complete")
+    groups = PROTOCOL_GROUPS.get(state["protocol"])
+    if groups is None:
+        raise ValueError(f"unknown replication protocol: {state['protocol']}")
+    relation_controls = state["protocol"] == RELATION_CONTROLS_PROTOCOL
+    seeds = MATCHING_SEEDS
+    strengths = {"base": 0.0, **REWIRING_STRENGTHS}
+    expected = {"base", *(f"{group}_s{seed}" for group in groups for seed in seeds)}
     database, task = state["database"], state["task"]
     if (root / "panel.npz").exists():
         panel = read_npz(root / "panel.npz")
@@ -67,6 +85,8 @@ def analyze_run(root):
         validation = json.loads((directory / "validation.json").read_text())
         if manifest["status"] != "complete" or not manifest["complete"] or validation["status"] != "passed":
             raise ValueError("context did not pass validation and complete inference")
+        if set(manifest["arms"]) != expected:
+            raise ValueError("condition set differs from replication protocol")
         identity = (manifest["checkpoint"]["weights"]["sha256"], manifest["checkpoint"]["config"]["sha256"])
         if checkpoint is not None and identity != checkpoint:
             raise ValueError("checkpoint differs across contexts")
@@ -74,6 +94,10 @@ def analyze_run(root):
         loaded = {}
         exposure = {}
         for name, arm in manifest["arms"].items():
+            if not relation_controls and (
+                arm["relation_ids"] is not None or arm["fraction"] != strengths[name.split("_")[0]]
+            ):
+                raise ValueError("incorrect strength or relation scope for all-relations condition")
             pred_path, exposure_path = directory / arm["predictions"], directory / arm["exposure"]
             if file_identity(pred_path)["sha256"] != arm["prediction_sha256"] or file_identity(exposure_path)["sha256"] != arm["exposure_sha256"]:
                 raise ValueError("artifact checksum mismatch")
@@ -96,11 +120,15 @@ def analyze_run(root):
         context = {"clean_auc": binary_auroc(labels, clean["preds"]), "groups": {},
                    "availability": validation["availability_totals"]}
         output["contexts"][str(ctx)] = context
-        for group in ("task_entity", "database"):
-            scores = np.array([loaded[f"{group}_s{seed}"]["preds"] for seed in (101, 202, 303)])
-            es = [exposure[f"{group}_s{seed}"] for seed in (101, 202, 303)]
-            for seed in (101, 202, 303):
+        for group in groups:
+            scores = np.array([loaded[f"{group}_s{seed}"]["preds"] for seed in seeds])
+            es = [exposure[f"{group}_s{seed}"] for seed in seeds]
+            for seed in seeds:
                 assert_prediction_alignment(clean, loaded[f"{group}_s{seed}"], count=len(labels))
+            for score, evidence in zip(scores, es, strict=True):
+                untouched = evidence["changed_edges"] == 0
+                if not np.array_equal(score[untouched], clean["preds"][untouched]):
+                    raise ValueError("predictions changed without changed FK assignments")
             shift = np.abs(scores - clean["preds"])
             sensitivities[(ctx, group)] = shift.mean(axis=0)
             aucs = [binary_auroc(labels, score) for score in scores]
@@ -113,15 +141,16 @@ def analyze_run(root):
                 "affected_queries_per_seed": [int((e["changed_edges"] > 0).sum()) for e in es],
                 "auroc_uncertainty": entity_auc_uncertainty(labels, clean["preds"], scores, dates, entities),
             }
-        task_scores = np.array([loaded[f"task_entity_s{s}"]["preds"] for s in (101, 202, 303)])
-        db_scores = np.array([loaded[f"database_s{s}"]["preds"] for s in (101, 202, 303)])
-        context["task_minus_database_abs_sensitivity"] = paired_mean_interval(
-            sensitivities[(ctx, "task_entity")] - sensitivities[(ctx, "database")], entities
-        )
-        context["task_minus_database_auroc"] = entity_auc_uncertainty(labels, db_scores, task_scores, dates, entities)
+        if relation_controls:
+            task_scores = np.array([loaded[f"task_entity_s{s}"]["preds"] for s in seeds])
+            db_scores = np.array([loaded[f"database_s{s}"]["preds"] for s in seeds])
+            context["task_minus_database_abs_sensitivity"] = paired_mean_interval(
+                sensitivities[(ctx, "task_entity")] - sensitivities[(ctx, "database")], entities
+            )
+            context["task_minus_database_auroc"] = entity_auc_uncertainty(labels, db_scores, task_scores, dates, entities)
     output["context_sensitivity_change"] = {
         group: paired_mean_interval(sensitivities[(128, group)] - sensitivities[(48, group)], entities)
-        for group in ("task_entity", "database")
+        for group in groups
     }
     return output
 
@@ -132,19 +161,30 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     analyses = [analyze_run(root) for root in args.runs]
+    protocol = analyses[0]["protocol"]
+    if any(result["protocol"] != protocol for result in analyses):
+        parser.error("analyze one comparison protocol per report")
+    left, right = PROTOCOL_GROUPS[protocol]
+    controls = protocol == RELATION_CONTROLS_PROTOCOL
+    left_label, right_label = ("Task-link", "DB-link") if controls else ("Partial", "Full")
     args.output.mkdir(exist_ok=False)
     (args.output / "analysis.json").write_text(json.dumps(analyses, indent=2, allow_nan=False) + "\n")
     lines = ["# Frozen cross-database replication", "", "Detailed paired contrasts: [analysis.json](analysis.json).", "",
               "512 uniformly selected official test queries per task; three matching seeds.",
              "Single-date panels: intervals are conditional entity-resampling sensitivity checks, not temporal replication.", "",
-             "| Database/task | Context | Clean AUROC | Task-link AUROC mean | DB-link AUROC mean | Task abs shift | DB abs shift |",
+              f"| Database/task | Context | Clean AUROC | {left_label} AUROC mean | {right_label} AUROC mean | {left_label} abs shift | {right_label} abs shift |",
              "|---|---:|---:|---:|---:|---:|---:|"]
     for result in analyses:
         for ctx, values in result["contexts"].items():
-            task, db = values["groups"]["task_entity"], values["groups"]["database"]
+            first, second = values["groups"][left], values["groups"][right]
             lines.append(f"| {result['database']}/{result['task']} | {ctx} | {values['clean_auc']:.4f} | "
-                         f"{task['auroc_mean']:.4f} | {db['auroc_mean']:.4f} | {task['mean_abs_shift']:.4f} | {db['mean_abs_shift']:.4f} |")
-    lines += ["", "Task/entity and DB groups use different changed-edge counts, not matched dose.",
+                         f"{first['auroc_mean']:.4f} | {second['auroc_mean']:.4f} | "
+                         f"{first['mean_abs_shift']:.4f} | {second['mean_abs_shift']:.4f} |")
+    comparison_note = (
+        "Task/entity and DB groups use different changed-edge counts, not matched dose." if controls
+        else "Partial and full allow all eligible relations. Whole-cycle selection changes composition as well as count."
+    )
+    lines += ["", comparison_note,
               "Declared static covariates and post-sampling availability filtering retain the existing interpretation limits."]
     (args.output / "SUMMARY.md").write_text("\n".join(lines) + "\n")
     print(args.output / "SUMMARY.md")
