@@ -8,8 +8,7 @@ model or resample the database.
 
 **[Methodology](docs/METHODOLOGY.md)** ·
 **[Reproduce the experiments](docs/REPRODUCIBILITY.md)** ·
-**[October results](results/final/2026-10-19/SUMMARY.md)** ·
-**[November follow-up](results/followup/2026-11-24/SUMMARY.md)**
+**[Results](results/README.md)**
 
 ## What we did
 
@@ -26,8 +25,8 @@ model or resample the database.
 
 All four tasks have clean, partial and full comparisons at total/local cell
 budgets of **48/24** and **128/64**. The F1 panels use the complete test sets;
-ArXiv and Trial each use 512 fixed test queries. The October release also
-contains separate controls by link type and exploratory sensitivity analysis.
+ArXiv and Trial each use 512 fixed test queries. The results also cover
+link-type controls and the exploratory sensitivity analysis.
 
 ## Key finding: visible support
 
@@ -54,10 +53,10 @@ Across tasks, more changed links did not consistently mean a larger AUROC drop.
 | Find the support-only experiment | [DNF control runner](experiments/run_relation_controls.py), group `labeled_support_only` |
 | See what actually changes | [Rewiring](src/rfm_structure/rewiring.py) for parent matching and cycle selection; [validation](src/rfm_structure/validation.py) for time filtering, intervention checks and exposure counts |
 | Follow the model and sampler | [RT model](vendor/relational-transformer/src/rt/model.py) for attention; [native sampler](vendor/relational-transformer/rustler/src/fly.rs) for context selection |
-| Check results without running the model | [October verifier](experiments/analyze_final_results.py) and [ArXiv/Trial analysis](experiments/analyze_database_replications.py) |
+| Check results without running the model | [Saved-evidence verifier](experiments/analyze_final_results.py) and [ArXiv/Trial analysis](experiments/analyze_database_replications.py) |
 
 Use the [reproduction guide](docs/REPRODUCIBILITY.md) for setup, inference and
-saved-result analysis. The [October artifact guide](results/final/2026-10-19/README.md)
+saved-result analysis. The [artifact guide](results/final/2026-10-19/README.md)
 explains what is saved and how to check it.
 
 ## Sources
